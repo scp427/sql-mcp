@@ -1,0 +1,57 @@
+# sql-mcp 服务端配置。此文件只保存在服务端，不会通过 MCP 暴露给 AI agent。
+# 默认路径：~/.config/sql-mcp/config.yaml；可用 --config PATH 或 SQL_MCP_CONFIG 覆盖。
+# 建议权限：chmod 600 config.yaml
+#
+# 默认数据源（可选）；未配置且只有一个数据源时自动使用该数据源。
+default_datasource: app_sqlite
+
+datasources:
+  # SQLite：纯 Go 驱动，不依赖 CGO。readonly=true 时会话额外执行 PRAGMA query_only=ON。
+  - name: app_sqlite
+    driver: sqlite
+    # 使用绝对路径；readonly=true 时可加 mode=ro 作为额外保护。
+    dsn: "file:/absolute/path/to/app.db?mode=ro"
+    readonly: true
+    allow_tables:
+      - users
+      - orders
+    timeout_seconds: 30
+
+  # MySQL：readonly=true 时会话额外执行 SET SESSION TRANSACTION READ ONLY。
+  # database 是未限定表名默认使用的数据库。
+  - name: reporting_mysql
+    driver: mysql
+    dsn: "readonly_user:change_me@tcp(127.0.0.1:3306)/appdb?parseTime=true&charset=utf8mb4"
+    readonly: true
+    database: appdb
+    allow_databases:
+      - appdb
+    allow_tables:
+      - appdb.users
+      - appdb.orders
+    timeout_seconds: 30
+
+  # PostgreSQL：readonly=true 时会话额外执行 SET default_transaction_read_only = on。
+  # database 是未限定表名默认使用的 schema。
+  - name: pg_main
+    driver: postgresql
+    dsn: "postgres://readonly_user:change_me@127.0.0.1:5432/appdb?sslmode=require"
+    readonly: true
+    database: public
+    allow_databases:
+      - public
+    allow_tables:
+      - public.users
+      - public.orders
+    timeout_seconds: 30
+
+  # 可写数据源示例：必须显式设置 readonly: false，且不要配置 mode=ro。
+  # 仍建议通过 allow_tables / allow_databases 限制可访问对象，并使用最小权限数据库账号。
+  # - name: dev_writable
+  #   driver: sqlite
+  #   dsn: "file:/absolute/path/to/dev.db"
+  #   readonly: false
+  #   allow_tables:
+  #     - users
+  #     - orders
+  #   timeout_seconds: 30

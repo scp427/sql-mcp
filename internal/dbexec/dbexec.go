@@ -8,8 +8,10 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"log"
 	"math"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -48,13 +50,14 @@ type ExecResult struct {
 }
 
 type source struct {
-	name     string
-	driver   string
-	readOnly bool
-	timeout  time.Duration
-	checker  *sqlguard.Checker
-	db       *sql.DB
-	redactor *redact.Redactor
+	name             string
+	driver           string
+	readOnly         bool
+	timeout          time.Duration
+	checker          *sqlguard.Checker
+	db               *sql.DB
+	redactor         *redact.Redactor
+	readOnlyWarnOnce sync.Once
 }
 
 // Manager owns all configured datasources.
@@ -255,21 +258,50 @@ func (m *Manager) Execute(ctx context.Context, sourceName, sqlText string, maxRo
 }
 
 func (s *source) enableReadOnlySession(ctx context.Context, conn *sql.Conn) error {
-	var stmt string
 	switch s.driver {
 	case "mysql":
-		stmt = "SET SESSION TRANSACTION READ ONLY"
+		return s.enableMySQLReadOnlySession(ctx, conn)
 	case "postgresql":
-		stmt = "SET default_transaction_read_only = on"
+		return s.execReadOnlyStatement(ctx, conn, "SET default_transaction_read_only = on")
 	case "sqlite":
-		stmt = "PRAGMA query_only = ON"
+		return s.execReadOnlyStatement(ctx, conn, "PRAGMA query_only = ON")
 	default:
 		return fmt.Errorf("read-only session is not supported for driver %q", s.driver)
 	}
+}
+
+func (s *source) execReadOnlyStatement(ctx context.Context, conn *sql.Conn, stmt string) error {
 	if _, err := conn.ExecContext(ctx, stmt); err != nil {
 		return fmt.Errorf("enable read-only session: %w", s.wrapErr(ctx, err))
 	}
 	return nil
+}
+
+func (s *source) enableMySQLReadOnlySession(ctx context.Context, conn *sql.Conn) error {
+	var err error
+	for _, stmt := range []string{"SET SESSION TRANSACTION READ ONLY", "SET SESSION tx_read_only = 1"} {
+		if _, err = conn.ExecContext(ctx, stmt); err == nil {
+			return nil
+		}
+		if !isUnsupportedMySQLReadOnly(err) {
+			return fmt.Errorf("enable read-only session: %w", s.wrapErr(ctx, err))
+		}
+	}
+	// MySQL 5.5 and some compatible servers have no session-level read-only mode.
+	// The SQL guard still rejects writes before execution; surface the reduced
+	// defense in depth instead of failing every read query.
+	s.readOnlyWarnOnce.Do(func() {
+		log.Printf("sql-mcp: datasource %q: server does not support session read-only mode; relying on SQL guard and database account permissions", s.name)
+	})
+	return nil
+}
+
+func isUnsupportedMySQLReadOnly(err error) bool {
+	var mysqlErr *mysql.MySQLError
+	if !errors.As(err, &mysqlErr) {
+		return false
+	}
+	return mysqlErr.Number == 1193 || mysqlErr.Number == 1064
 }
 
 func (s *source) wrapErr(ctx context.Context, err error) error {

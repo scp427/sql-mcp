@@ -49,7 +49,7 @@ AI agent 需要通过 MCP 执行单条 SQL 查询或受控写入，同时满足�
 - SQL 守卫基于按方言配置的词法分析器，而非字符串前缀匹配。词法分析处理单引号字符串、反引号/双引号标识符、PostgreSQL 美元引用、`--`/`#`/`/* */` 注释与嵌套块注释，再按分号判断是否为单条语句。
 - 只读策略检查首关键字、写入与 DDL 关键字、`EXPLAIN` 目标以及 `WITH` 的主体语句。只读模式下允许 `SELECT`、`SHOW`、`DESCRIBE/DESC`、`EXPLAIN`、只读 `WITH`，拒绝 `INSERT`、`UPDATE`、`DELETE`、`REPLACE`、`MERGE`、`CREATE`、`ALTER`、`DROP`、`TRUNCATE`、`GRANT`、`CALL`、`EXECUTE`、事务控制等语句。`EXPLAIN ANALYZE SELECT` 属于只读，`EXPLAIN ANALYZE` 针对写入语句时被拒绝。
 - 白名单策略从 SQL 中提取表与 schema 引用，覆盖 `FROM`、`JOIN`、`USING`、`INTO`、`UPDATE`、`TABLE`、DDL 目标（含视图、物化视图、触发器目标、`CREATE TABLE ... LIKE` 来源）与子查询中的引用；写目标与 DDL 目标不因 CTE 同名而豁免。`allow_databases` 为空表示不限制库/schema，`allow_tables` 为空表示不限制表；配置后，限定引用按 `schema.table` 比较，未限定引用使用数据源的 `database` 作为有效 schema 后比较。比较在去掉引号后区分大小写；配置 `allow_databases` 时 `database` 必须属于白名单，未限定引用缺少可用默认 schema 时拒绝。配置 `allow_tables` 时，无法识别目标对象的 DDL 直接拒绝。
-- 守卫是第一层拒绝；对只读数据源，每次执行还在对应数据库会话启用只读模式：MySQL 执行 `SET SESSION TRANSACTION READ ONLY`，PostgreSQL 执行 `SET default_transaction_read_only = on`，SQLite 执行 `PRAGMA query_only = ON`。写数据源需要显式 `readonly: false`。
+- 守卫是第一层拒绝；对只读数据源，每次执行还在对应数据库会话启用只读模式：MySQL 执行 `SET SESSION TRANSACTION READ ONLY`，失败时回退尝试 `SET SESSION tx_read_only = 1`；PostgreSQL 执行 `SET default_transaction_read_only = on`，SQLite 执行 `PRAGMA query_only = ON`。MySQL 5.5 等不支持会话级只读的服务端打印一次警告，并继续依赖 SQL 守卫与数据库账号权限。写数据源需要显式 `readonly: false`。
 - 写语句与查询通过驱动执行结果区分：有结果集的语句（包括带 `RETURNING` 的写入）返回 `columns`、`rows`、`row_count`、`truncated`，其他语句返回 `rows_affected`，驱动支持时附带 `last_insert_id`。
 
 ### 结果、错误与隔离边界

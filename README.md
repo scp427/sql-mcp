@@ -10,7 +10,7 @@ A Go implementation of an MCP (Model Context Protocol) server for executing a si
 - **Three database drivers** — MySQL (`go-sql-driver/mysql`), PostgreSQL (`pgx/v5`), and SQLite (`modernc.org/sqlite`, pure Go, no CGO).
 - **Safe by default** — `readonly` defaults to `true`. Read-only mode allows only `SELECT`, `SHOW`, `DESCRIBE`/`DESC`, `EXPLAIN`, and read-only `WITH` queries.
 - **Two layers of read-only protection** — SQL guard before execution plus a read-only database session for each query:
-  - MySQL: `SET SESSION TRANSACTION READ ONLY`
+  - MySQL: `SET SESSION TRANSACTION READ ONLY` (falls back to `SET SESSION tx_read_only = 1`; servers without session-level read-only support, such as MySQL 5.5, log a warning and continue with the SQL guard and database account permissions)
   - PostgreSQL: `SET default_transaction_read_only = on`
   - SQLite: `PRAGMA query_only = ON`
 - **Database and table allowlists** — `allow_databases` and `allow_tables` are unrestricted when omitted. When configured, object references in SQL are checked before execution, including JOINs, writes, and DDL targets.
@@ -123,7 +123,7 @@ Datasource fields:
 | `name` | Yes | - | Alias exposed to MCP clients. Must not contain whitespace and must be unique. |
 | `driver` | Yes | - | `mysql`, `postgresql` (or `postgres`), or `sqlite`. |
 | `dsn` | Yes | - | Driver-specific connection string. |
-| `readonly` | No | `true` | When `true`, enables the read-only SQL guard and read-only database session. Writes and DDL require explicitly setting `false`. |
+| `readonly` | No | `true` | When `true`, enables the read-only SQL guard and, where supported by the server, a read-only database session. Writes and DDL require explicitly setting `false`. MySQL-compatible servers without session-level read-only support log a warning and keep the SQL guard active. |
 | `database` | No | empty | Default database (MySQL) or schema (PostgreSQL), used for unqualified table references. Must be in `allow_databases` when that allowlist is configured. |
 | `allow_databases` | No | empty (unrestricted) | Allowed database/schema names. Entries must not contain dots; comparison is quote-stripped and case-sensitive. |
 | `allow_tables` | No | empty (unrestricted) | Allowed tables/objects as `table` or `schema.table`. When configured, all resolvable object references in SQL must match, including JOINs, writes, DDL targets, views, materialized views, trigger targets, and `CREATE TABLE ... LIKE` sources. DDL whose targets cannot be identified is rejected. |

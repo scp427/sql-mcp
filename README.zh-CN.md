@@ -10,7 +10,7 @@
 - **支持三种数据库**：MySQL（`go-sql-driver/mysql`）、PostgreSQL（`pgx/v5`）、SQLite（`modernc.org/sqlite`，纯 Go 驱动，不需要 CGO）。
 - **默认只读**：`readonly` 未显式配置时默认为 `true`。只读模式仅允许 `SELECT`、`SHOW`、`DESCRIBE`/`DESC`、`EXPLAIN` 以及只读 `WITH` 查询。
 - **只读双层保护**：除 SQL 守卫外，只读数据源每次查询前还会在数据库会话上启用只读模式：
-  - MySQL：`SET SESSION TRANSACTION READ ONLY`
+  - MySQL：`SET SESSION TRANSACTION READ ONLY`（失败时回退尝试 `SET SESSION tx_read_only = 1`；MySQL 5.5 等不支持会话级只读的服务端会打印警告，并继续依赖 SQL 守卫与数据库账号权限）
   - PostgreSQL：`SET default_transaction_read_only = on`
   - SQLite：`PRAGMA query_only = ON`
 - **库/表白名单**：`allow_databases` 与 `allow_tables` 默认不限制；配置后会在执行前检查 SQL 中的对象引用，包括 JOIN、写入语句与 DDL 目标。
@@ -123,7 +123,7 @@ sql-mcp exec "SELECT 1 AS one"
 | `name` | 是 | - | 暴露给 MCP 客户端的别名，不能包含空白且必须唯一。 |
 | `driver` | 是 | - | `mysql`、`postgresql`（或 `postgres`，归一化为 `postgresql`）或 `sqlite`。 |
 | `dsn` | 是 | - | 对应驱动的连接串。 |
-| `readonly` | 否 | `true` | 为 `true` 时启用只读 SQL 守卫和只读数据库会话；写操作与 DDL 需显式设置为 `false`。 |
+| `readonly` | 否 | `true` | 为 `true` 时启用只读 SQL 守卫，并在服务端支持时启用只读数据库会话；写操作与 DDL 需显式设置为 `false`。MySQL 兼容服务端不支持会话级只读时会打印警告，SQL 守卫仍然生效。 |
 | `database` | 否 | 空 | 未限定表名默认使用的数据库（MySQL）或 schema（PostgreSQL）。配置 `allow_databases` 时必须包含在白名单中。 |
 | `allow_databases` | 否 | 空（不限制） | 允许访问的库/schema 列表。条目不能带点号，比较时去掉引号并区分大小写。 |
 | `allow_tables` | 否 | 空（不限制） | 允许访问的表/对象列表，格式为 `table` 或 `schema.table`。配置后 SQL 中可解析的所有对象引用都必须命中白名单，包括 JOIN、写入、DDL 目标、视图、物化视图、触发器目标以及 `CREATE TABLE ... LIKE` 来源；无法识别目标对象的 DDL 会被拒绝。 |

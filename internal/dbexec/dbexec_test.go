@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-sql-driver/mysql"
+
 	"sql-mcp/internal/config"
 	"sql-mcp/internal/sqlguard"
 )
@@ -459,6 +461,26 @@ func TestOpenValidation(t *testing.T) {
 			}
 			if tc.name == "invalid allow_tables" && !strings.Contains(err.Error(), "must be a table or schema.table name") {
 				t.Fatalf("error = %v, want allow_tables format error", err)
+			}
+		})
+	}
+}
+
+func TestIsUnsupportedMySQLReadOnly(t *testing.T) {
+	cases := []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{name: "unknown system variable", err: &mysql.MySQLError{Number: 1193, Message: "Unknown system variable 'TRANSACTION'"}, want: true},
+		{name: "syntax error", err: &mysql.MySQLError{Number: 1064, Message: "syntax error"}, want: true},
+		{name: "access denied", err: &mysql.MySQLError{Number: 1045, Message: "Access denied"}, want: false},
+		{name: "other error", err: errors.New("connection reset"), want: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := isUnsupportedMySQLReadOnly(tc.err); got != tc.want {
+				t.Fatalf("isUnsupportedMySQLReadOnly(%v) = %v, want %v", tc.err, got, tc.want)
 			}
 		})
 	}
